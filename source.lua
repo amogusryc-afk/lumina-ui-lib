@@ -845,3 +845,4 @@ function Library:CreateWindow(config)
 
     return WindowObj
 end
+return Library
