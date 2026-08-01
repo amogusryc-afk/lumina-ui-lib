@@ -4,6 +4,7 @@ local UserInputService = game:GetService("UserInputService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
+local HttpService = game:GetService("HttpService")
 
 -- =======================================================
 -- 1. ДИНАМИЧЕСКАЯ ЗАГРУЗКА ИКОНОК LUCIDE (RAW GITHUB)
@@ -32,20 +33,29 @@ local function GetIcon(iconInput: string?): string
 end
 
 -- =======================================================
--- 2. НАСТРОЙКИ И ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+-- 2. НАСТРОЙКИ, ТЕМЫ И ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
 -- =======================================================
 local MenuName = "LUMINA.CC"
-local AccentColor = Color3.fromRGB(0, 185, 255)
 
 local Library = {
     Font = Enum.Font.RobotoMono,
-    Accent = AccentColor,
+    Accent = Color3.fromRGB(0, 185, 255),
     BGColor = Color3.fromRGB(8, 10, 14),
     SidebarColor = Color3.fromRGB(5, 7, 10),
     CardColor = Color3.fromRGB(13, 17, 24),
     CardBorder = Color3.fromRGB(24, 32, 45),
     TextColor = Color3.fromRGB(240, 245, 255),
-    SubTextColor = Color3.fromRGB(110, 125, 145)
+    SubTextColor = Color3.fromRGB(110, 125, 145),
+    ThemeObjects = {},
+    
+    Themes = {
+        ["Lumina Cyan"] = Color3.fromRGB(0, 185, 255),
+        ["Neon Crimson"] = Color3.fromRGB(255, 45, 85),
+        ["Cyber Violet"] = Color3.fromRGB(170, 0, 255),
+        ["Emerald Toxic"] = Color3.fromRGB(0, 230, 118),
+        ["Sunset Gold"] = Color3.fromRGB(255, 170, 0),
+        ["Midnight Silver"] = Color3.fromRGB(220, 220, 225)
+    }
 }
 
 local function GetSafeParent()
@@ -66,7 +76,6 @@ local function Tween(object, time, properties, style, direction)
     return tween
 end
 
--- Функция создания Неонового Свечения (Glow FX)
 local function CreateGlow(parent, color, transparency, sizeOffset)
     local offset = sizeOffset or 24
     local glow = Instance.new("ImageLabel")
@@ -81,6 +90,8 @@ local function CreateGlow(parent, color, transparency, sizeOffset)
     glow.SliceCenter = Rect.new(49, 49, 151, 151)
     glow.ZIndex = (parent.ZIndex > 1) and (parent.ZIndex - 1) or 1
     glow.Parent = parent
+    
+    table.insert(Library.ThemeObjects, {Object = glow, Property = "ImageColor3"})
     return glow
 end
 
@@ -107,8 +118,61 @@ local function MakeDraggable(gui, handle)
     end)
 end
 
+function Library:SetTheme(themeName: string)
+    if Library.Themes[themeName] then
+        Library.Accent = Library.Themes[themeName]
+        for _, item in ipairs(Library.ThemeObjects) do
+            if item.Object and item.Object.Parent then
+                item.Object[item.Property] = Library.Accent
+            end
+        end
+    end
+end
+
 -- =======================================================
--- 3. WATERMARK
+-- 3. МЕНЕДЖЕР КОНФИГУРАЦИЙ (FS STORAGE)
+-- =======================================================
+Library.ConfigFolder = "LuminaConfigs"
+
+local function InitFS()
+    if makefolder and not isfolder(Library.ConfigFolder) then
+        makefolder(Library.ConfigFolder)
+    end
+end
+
+function Library:GetConfigs(): {string}
+    InitFS()
+    local configs = {}
+    if listfiles then
+        for _, file in ipairs(listfiles(Library.ConfigFolder)) do
+            local name = file:gsub(Library.ConfigFolder .. "\\", ""):gsub(Library.ConfigFolder .. "/", ""):gsub("%.json$", "")
+            table.insert(configs, name)
+        end
+    end
+    return configs
+end
+
+function Library:SaveConfig(name: string, data: table)
+    InitFS()
+    if writefile then
+        local path = Library.ConfigFolder .. "/" .. name .. ".json"
+        writefile(path, HttpService:JSONEncode(data))
+    end
+end
+
+function Library:LoadConfig(name: string): table?
+    InitFS()
+    if readfile and isfile then
+        local path = Library.ConfigFolder .. "/" .. name .. ".json"
+        if isfile(path) then
+            return HttpService:JSONDecode(readfile(path))
+        end
+    end
+    return nil
+end
+
+-- =======================================================
+-- 4. WATERMARK
 -- =======================================================
 function Library:CreateWatermark(name)
     name = name or MenuName
@@ -139,6 +203,7 @@ function Library:CreateWatermark(name)
     AccentLine.BackgroundColor3 = Library.Accent
     AccentLine.BorderSizePixel = 0
     AccentLine.Parent = MainBar
+    table.insert(Library.ThemeObjects, {Object = AccentLine, Property = "BackgroundColor3"})
 
     local WmText = Instance.new("TextLabel")
     WmText.Size = UDim2.new(1, -15, 1, 0)
@@ -166,11 +231,13 @@ function Library:CreateWatermark(name)
 end
 
 -- =======================================================
--- 4. ГЛАВНОЕ ОКНО С ПОЛНОЦЕННЫМ ПОИСКОМ И НЕОНОМ
+-- 5. ГЛАВНОЕ ОКНО
 -- =======================================================
 function Library:CreateWindow(config)
     config = config or {}
     local windowTitle = config.Name or MenuName
+    local toggleKey = config.ToggleKey or Enum.KeyCode.RightShift
+    
     local parent = GetSafeParent()
     if parent:FindFirstChild("LuminaGui") then parent:FindFirstChild("LuminaGui"):Destroy() end
 
@@ -179,13 +246,14 @@ function Library:CreateWindow(config)
     ScreenGui.ResetOnSpawn = false
     ScreenGui.Parent = parent
 
-    local MainFrame = Instance.new("Frame")
+    -- Замена Frame на CanvasGroup для плавных анимаций
+    local MainFrame = Instance.new("CanvasGroup")
     MainFrame.Name = "MainFrame"
     MainFrame.Size = UDim2.new(0, 760, 0, 520)
     MainFrame.Position = UDim2.new(0.5, -380, 0.5, -260)
     MainFrame.BackgroundColor3 = Library.BGColor
     MainFrame.BorderSizePixel = 0
-    MainFrame.ClipsDescendants = false
+    MainFrame.GroupTransparency = 0
     MainFrame.Parent = ScreenGui
 
     Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 8)
@@ -193,7 +261,6 @@ function Library:CreateWindow(config)
     MainStroke.Color = Library.CardBorder
     MainStroke.Thickness = 1.5
 
-    -- Главный неоновый контур окна
     CreateGlow(MainFrame, Library.Accent, 0.75, 30)
 
     -- Левый Сайдбар
@@ -204,10 +271,9 @@ function Library:CreateWindow(config)
     Sidebar.BorderSizePixel = 0
     Sidebar.Parent = MainFrame
 
-    local SidebarCorner = Instance.new("UICorner", Sidebar)
-    SidebarCorner.CornerRadius = UDim.new(0, 8)
+    Instance.new("UICorner", Sidebar).CornerRadius = UDim.new(0, 8)
 
-    -- Логотип + Неон
+    -- Логотип
     local LogoHolder = Instance.new("Frame")
     LogoHolder.Size = UDim2.new(0, 42, 0, 42)
     LogoHolder.Position = UDim2.new(0.5, -21, 0, 12)
@@ -217,8 +283,9 @@ function Library:CreateWindow(config)
     Instance.new("UICorner", LogoHolder).CornerRadius = UDim.new(0, 8)
     local LogoStroke = Instance.new("UIStroke", LogoHolder)
     LogoStroke.Color = Library.Accent
+    table.insert(Library.ThemeObjects, {Object = LogoStroke, Property = "Color"})
 
-    local LogoGlow = CreateGlow(LogoHolder, Library.Accent, 0.2, 24)
+    CreateGlow(LogoHolder, Library.Accent, 0.2, 24)
 
     local Logo = Instance.new("ImageLabel")
     Logo.Size = UDim2.new(0, 24, 0, 24)
@@ -227,6 +294,7 @@ function Library:CreateWindow(config)
     Logo.Image = GetIcon(MainCheatIcon)
     Logo.ImageColor3 = Library.Accent
     Logo.Parent = LogoHolder
+    table.insert(Library.ThemeObjects, {Object = Logo, Property = "ImageColor3"})
 
     local SidebarList = Instance.new("Frame")
     SidebarList.Size = UDim2.new(1, 0, 1, -75)
@@ -259,7 +327,6 @@ function Library:CreateWindow(config)
     TopRightFrame.BackgroundTransparency = 1
     TopRightFrame.Parent = TopBar
 
-    -- НЕОНОВЫЙ ЗАГОЛОВОК
     local TitleGlow = Instance.new("TextLabel")
     TitleGlow.Size = UDim2.new(1, -80, 1, 0)
     TitleGlow.Position = UDim2.new(0, 0, 0, 0)
@@ -271,6 +338,7 @@ function Library:CreateWindow(config)
     TitleGlow.TextSize = 14
     TitleGlow.TextXAlignment = Enum.TextXAlignment.Right
     TitleGlow.Parent = TopRightFrame
+    table.insert(Library.ThemeObjects, {Object = TitleGlow, Property = "TextColor3"})
 
     local TitleText = Instance.new("TextLabel")
     TitleText.Size = UDim2.new(1, -80, 1, 0)
@@ -283,20 +351,7 @@ function Library:CreateWindow(config)
     TitleText.TextXAlignment = Enum.TextXAlignment.Right
     TitleText.Parent = TopRightFrame
 
-    local SaveBtn = Instance.new("TextButton")
-    SaveBtn.Size = UDim2.new(0, 65, 0, 28)
-    SaveBtn.Position = UDim2.new(1, -70, 0.5, -14)
-    SaveBtn.BackgroundColor3 = Library.CardColor
-    SaveBtn.Font = Library.Font
-    SaveBtn.Text = "Save"
-    SaveBtn.TextColor3 = Library.TextColor
-    SaveBtn.TextSize = 12
-    SaveBtn.Parent = TopRightFrame
-    Instance.new("UICorner", SaveBtn).CornerRadius = UDim.new(0, 6)
-    local SaveStroke = Instance.new("UIStroke", SaveBtn)
-    SaveStroke.Color = Library.CardBorder
-
-    -- ПОИСКОВАЯ СТРОКА
+    -- Поисковая строка
     local SearchBarFrame = Instance.new("Frame")
     SearchBarFrame.Size = UDim2.new(1, -110, 0, 34)
     SearchBarFrame.Position = UDim2.new(0, 100, 0, 58)
@@ -334,7 +389,6 @@ function Library:CreateWindow(config)
     PageContainer.BackgroundTransparency = 1
     PageContainer.Parent = MainFrame
 
-    -- ГЛОБАЛЬНЫЙ РЕЕСТР ДЛЯ ПОИСКА И ЭЛЕМЕНТОВ
     local SearchRegistry = {}
     
     SearchInput:GetPropertyChangedSignal("Text"):Connect(function()
@@ -361,7 +415,50 @@ function Library:CreateWindow(config)
         end
     end)
 
-    local WindowObj = { Tabs = {}, ActiveTab = nil }
+    -- =======================================================
+    -- АНИМАЦИИ И КЛАВИША ОТКРЫТИЯ/ЗАКРЫТИЯ
+    -- =======================================================
+    local WindowObj = { 
+        Tabs = {}, 
+        ActiveTab = nil, 
+        IsOpen = true, 
+        ToggleKey = toggleKey,
+        IsAnimating = false 
+    }
+
+    function WindowObj:Toggle()
+        if WindowObj.IsAnimating then return end
+        WindowObj.IsAnimating = true
+        WindowObj.IsOpen = not WindowObj.IsOpen
+
+        if WindowObj.IsOpen then
+            MainFrame.Visible = true
+            MainFrame.Position = UDim2.new(0.5, -380, 0.5, -240)
+            Tween(MainFrame, 0.3, {
+                GroupTransparency = 0,
+                Position = UDim2.new(0.5, -380, 0.5, -260)
+            }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+            task.wait(0.3)
+        else
+            Tween(MainFrame, 0.25, {
+                GroupTransparency = 1,
+                Position = UDim2.new(0.5, -380, 0.5, -240)
+            }, Enum.EasingStyle.Quart, Enum.EasingDirection.In)
+            task.wait(0.25)
+            MainFrame.Visible = false
+        end
+        WindowObj.IsAnimating = false
+    end
+
+    function WindowObj:SetToggleKey(newKey: Enum.KeyCode)
+        WindowObj.ToggleKey = newKey
+    end
+
+    UserInputService.InputBegan:Connect(function(input, gpe)
+        if not gpe and input.KeyCode == WindowObj.ToggleKey then
+            WindowObj:Toggle()
+        end
+    end)
 
     function WindowObj:CreateTab(tabConfig)
         tabConfig = typeof(tabConfig) == "table" and tabConfig or { Name = tabConfig }
@@ -380,6 +477,7 @@ function Library:CreateWindow(config)
         ActiveIndicator.BackgroundColor3 = Library.Accent
         ActiveIndicator.BackgroundTransparency = 1
         ActiveIndicator.Parent = SideBtn
+        table.insert(Library.ThemeObjects, {Object = ActiveIndicator, Property = "BackgroundColor3"})
 
         local IndGlow = CreateGlow(ActiveIndicator, Library.Accent, 0.1, 16)
         IndGlow.ImageTransparency = 1
@@ -433,7 +531,6 @@ function Library:CreateWindow(config)
             WindowObj.ActiveTab = TabObj
             SubTabNavHolder.Visible = true
 
-            -- НЕОНОВЫЕ ТВИНЫ АКТИВНОГО ТАБА
             Tween(Icon, 0.15, {ImageColor3 = Library.Accent})
             Tween(Title, 0.15, {TextColor3 = Library.TextColor})
             Tween(ActiveIndicator, 0.15, {BackgroundTransparency = 0})
@@ -467,11 +564,11 @@ function Library:CreateWindow(config)
             SubIndicator.BackgroundColor3 = Library.Accent
             SubIndicator.BackgroundTransparency = 1
             SubIndicator.Parent = SubBtn
+            table.insert(Library.ThemeObjects, {Object = SubIndicator, Property = "BackgroundColor3"})
 
             local SubGlow = CreateGlow(SubIndicator, Library.Accent, 0.1, 12)
             SubGlow.ImageTransparency = 1
 
-            -- СУПЕР-ПЛАВНЫЙ CANVASGROUP ДЛЯ АНИМАЦИИ ВЫЕЗДА/ФЕЙДА (Fade + Slide)
             local SubPage = Instance.new("CanvasGroup")
             SubPage.Name = subName .. "_Page"
             SubPage.Size = UDim2.new(1, 0, 1, 0)
@@ -506,7 +603,6 @@ function Library:CreateWindow(config)
                     st.Page.GroupTransparency = 1
                 end
 
-                -- ПЛАВНАЯ АНИМАЦИЯ ПОЯВЛЕНИЯ ТАБА (Fade & Position Slide)
                 SubPage.Position = UDim2.new(0, 0, 0, 12)
                 SubPage.Visible = true
                 TabObj.ActiveSubTab = SubTabObj
@@ -560,6 +656,7 @@ function Library:CreateWindow(config)
                 HeaderLine.BackgroundColor3 = Library.Accent
                 HeaderLine.BorderSizePixel = 0
                 HeaderLine.Parent = SectionCard
+                table.insert(Library.ThemeObjects, {Object = HeaderLine, Property = "BackgroundColor3"})
                 CreateGlow(HeaderLine, Library.Accent, 0.4, 10)
 
                 local Container = Instance.new("Frame")
@@ -578,7 +675,7 @@ function Library:CreateWindow(config)
 
                 local SecObj = {}
 
-                -- TOGGLE (НЕОНОВЫЙ ЧЕКБОКС)
+                -- TOGGLE
                 function SecObj:AddToggle(togConfig)
                     togConfig = togConfig or {}
                     local name = togConfig.Name or "Toggle"
@@ -643,7 +740,7 @@ function Library:CreateWindow(config)
                     table.insert(SearchRegistry, { Element = TogFrame, Section = SectionCard, Name = name, SectionName = secName })
                 end
 
-                -- SLIDER (НЕОНОВЫЙ ПОЛЗУНОК)
+                -- SLIDER
                 function SecObj:AddSlider(slidConfig)
                     slidConfig = slidConfig or {}
                     local name = slidConfig.Name or "Slider"
@@ -701,6 +798,7 @@ function Library:CreateWindow(config)
                     Fill.BackgroundColor3 = Library.Accent
                     Fill.BorderSizePixel = 0
                     Fill.Parent = BarBG
+                    table.insert(Library.ThemeObjects, {Object = Fill, Property = "BackgroundColor3"})
 
                     Instance.new("UICorner", Fill).CornerRadius = UDim.new(0, 3)
                     CreateGlow(Fill, Library.Accent, 0.3, 12)
@@ -716,6 +814,7 @@ function Library:CreateWindow(config)
                     local KnobStroke = Instance.new("UIStroke", Knob)
                     KnobStroke.Color = Library.Accent
                     KnobStroke.Thickness = 2
+                    table.insert(Library.ThemeObjects, {Object = KnobStroke, Property = "Color"})
                     CreateGlow(Knob, Library.Accent, 0.2, 14)
 
                     local dragging = false
@@ -819,19 +918,249 @@ function Library:CreateWindow(config)
                                 isBinding = false
                                 connection:Disconnect()
                                 callback(currentKey)
-                            elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.MouseButton3 then
-                                currentKey = input.UserInputType
-                                KeyBadge.Text = input.UserInputType.Name
-                                Tween(BadgeStroke, 0.15, {Color = Library.CardBorder})
-                                Tween(BindText, 0.15, {TextColor3 = Library.SubTextColor})
-                                isBinding = false
-                                connection:Disconnect()
-                                callback(currentKey)
                             end
                         end)
                     end)
 
                     table.insert(SearchRegistry, { Element = BindFrame, Section = SectionCard, Name = name, SectionName = secName })
+                end
+
+                -- DROPDOWN (ВЫПАДАЮЩИЙ СПИСОК)
+                function SecObj:AddDropdown(dropConfig)
+                    dropConfig = dropConfig or {}
+                    local name = dropConfig.Name or "Dropdown"
+                    local options = dropConfig.Options or {}
+                    local selected = dropConfig.Default or options[1] or "None"
+                    local callback = dropConfig.Callback or function() end
+
+                    local DropFrame = Instance.new("Frame")
+                    DropFrame.Size = UDim2.new(1, 0, 0, 44)
+                    DropFrame.BackgroundTransparency = 1
+                    DropFrame.Parent = Container
+
+                    local DropLabel = Instance.new("TextLabel")
+                    DropLabel.Size = UDim2.new(1, 0, 0, 16)
+                    DropLabel.BackgroundTransparency = 1
+                    DropLabel.Font = Library.Font
+                    DropLabel.Text = name
+                    DropLabel.TextColor3 = Library.SubTextColor
+                    DropLabel.TextSize = 11
+                    DropLabel.TextXAlignment = Enum.TextXAlignment.Left
+                    DropLabel.Parent = DropFrame
+
+                    local DropBox = Instance.new("TextButton")
+                    DropBox.Size = UDim2.new(1, 0, 0, 24)
+                    DropBox.Position = UDim2.new(0, 0, 0, 20)
+                    DropBox.BackgroundColor3 = Color3.fromRGB(10, 13, 18)
+                    DropBox.Text = ""
+                    DropBox.Parent = DropFrame
+
+                    Instance.new("UICorner", DropBox).CornerRadius = UDim.new(0, 4)
+                    local BoxStroke = Instance.new("UIStroke", DropBox)
+                    BoxStroke.Color = Library.CardBorder
+
+                    local SelectedLabel = Instance.new("TextLabel")
+                    SelectedLabel.Size = UDim2.new(1, -24, 1, 0)
+                    SelectedLabel.Position = UDim2.new(0, 8, 0, 0)
+                    SelectedLabel.BackgroundTransparency = 1
+                    SelectedLabel.Font = Library.Font
+                    SelectedLabel.Text = selected
+                    SelectedLabel.TextColor3 = Library.TextColor
+                    SelectedLabel.TextSize = 11
+                    SelectedLabel.TextXAlignment = Enum.TextXAlignment.Left
+                    SelectedLabel.Parent = DropBox
+
+                    local ArrowIcon = Instance.new("ImageLabel")
+                    ArrowIcon.Size = UDim2.new(0, 12, 0, 12)
+                    ArrowIcon.Position = UDim2.new(1, -18, 0.5, -6)
+                    ArrowIcon.BackgroundTransparency = 1
+                    ArrowIcon.Image = GetIcon("chevron-down")
+                    ArrowIcon.ImageColor3 = Library.SubTextColor
+                    ArrowIcon.Parent = DropBox
+
+                    local DropContainer = Instance.new("Frame")
+                    DropContainer.Size = UDim2.new(1, 0, 0, 0)
+                    DropContainer.Position = UDim2.new(0, 0, 1, 4)
+                    DropContainer.BackgroundColor3 = Library.CardColor
+                    DropContainer.ClipsDescendants = true
+                    DropContainer.Visible = false
+                    DropContainer.ZIndex = 10
+                    DropContainer.Parent = DropBox
+
+                    Instance.new("UICorner", DropContainer).CornerRadius = UDim.new(0, 4)
+                    local ContStroke = Instance.new("UIStroke", DropContainer)
+                    ContStroke.Color = Library.CardBorder
+
+                    local ListLayout = Instance.new("UIListLayout", DropContainer)
+                    ListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+                    local isOpen = false
+                    local DropObj = { Value = selected }
+
+                    local function RefreshOptions(newOpts)
+                        for _, c in ipairs(DropContainer:GetChildren()) do
+                            if c:IsA("TextButton") then c:Destroy() end
+                        end
+                        options = newOpts or options
+                        for _, opt in ipairs(options) do
+                            local OptBtn = Instance.new("TextButton")
+                            OptBtn.Size = UDim2.new(1, 0, 0, 22)
+                            OptBtn.BackgroundTransparency = 1
+                            OptBtn.Font = Library.Font
+                            OptBtn.Text = "  " .. opt
+                            OptBtn.TextColor3 = (opt == DropObj.Value) and Library.Accent or Library.SubTextColor
+                            OptBtn.TextSize = 10
+                            OptBtn.TextXAlignment = Enum.TextXAlignment.Left
+                            OptBtn.ZIndex = 11
+                            OptBtn.Parent = DropContainer
+
+                            OptBtn.MouseButton1Click:Connect(function()
+                                DropObj.Value = opt
+                                SelectedLabel.Text = opt
+                                isOpen = false
+                                Tween(ArrowIcon, 0.15, {Rotation = 0})
+                                Tween(DropContainer, 0.15, {Size = UDim2.new(1, 0, 0, 0)})
+                                task.wait(0.15)
+                                DropContainer.Visible = false
+                                DropFrame.Size = UDim2.new(1, 0, 0, 44)
+                                callback(opt)
+                            end)
+                        end
+                    end
+
+                    DropBox.MouseButton1Click:Connect(function()
+                        isOpen = not isOpen
+                        if isOpen then
+                            DropContainer.Visible = true
+                            local targetH = math.min(#options * 22, 110)
+                            DropFrame.Size = UDim2.new(1, 0, 0, 44 + targetH + 4)
+                            Tween(DropContainer, 0.15, {Size = UDim2.new(1, 0, 0, targetH)})
+                            Tween(ArrowIcon, 0.15, {Rotation = 180})
+                        else
+                            Tween(ArrowIcon, 0.15, {Rotation = 0})
+                            Tween(DropContainer, 0.15, {Size = UDim2.new(1, 0, 0, 0)})
+                            task.wait(0.15)
+                            DropContainer.Visible = false
+                            DropFrame.Size = UDim2.new(1, 0, 0, 44)
+                        end
+                    end)
+
+                    RefreshOptions(options)
+
+                    function DropObj:Set(val)
+                        DropObj.Value = val
+                        SelectedLabel.Text = val
+                        RefreshOptions(options)
+                        callback(val)
+                    end
+
+                    function DropObj:Refresh(newOpts)
+                        RefreshOptions(newOpts)
+                    end
+
+                    table.insert(SearchRegistry, { Element = DropFrame, Section = SectionCard, Name = name, SectionName = secName })
+                    return DropObj
+                end
+
+                -- INPUT (ТЕКСТОВОЕ ПОЛЕ)
+                function SecObj:AddInput(inputConfig)
+                    inputConfig = inputConfig or {}
+                    local name = inputConfig.Name or "Input"
+                    local placeholder = inputConfig.Placeholder or "Type here..."
+                    local callback = inputConfig.Callback or function() end
+
+                    local InputFrame = Instance.new("Frame")
+                    InputFrame.Size = UDim2.new(1, 0, 0, 44)
+                    InputFrame.BackgroundTransparency = 1
+                    InputFrame.Parent = Container
+
+                    local InputLabel = Instance.new("TextLabel")
+                    InputLabel.Size = UDim2.new(1, 0, 0, 16)
+                    InputLabel.BackgroundTransparency = 1
+                    InputLabel.Font = Library.Font
+                    InputLabel.Text = name
+                    InputLabel.TextColor3 = Library.SubTextColor
+                    InputLabel.TextSize = 11
+                    InputLabel.TextXAlignment = Enum.TextXAlignment.Left
+                    InputLabel.Parent = InputFrame
+
+                    local InputBoxFrame = Instance.new("Frame")
+                    InputBoxFrame.Size = UDim2.new(1, 0, 0, 24)
+                    InputBoxFrame.Position = UDim2.new(0, 0, 0, 20)
+                    InputBoxFrame.BackgroundColor3 = Color3.fromRGB(10, 13, 18)
+                    InputBoxFrame.Parent = InputFrame
+
+                    Instance.new("UICorner", InputBoxFrame).CornerRadius = UDim.new(0, 4)
+                    local BoxStroke = Instance.new("UIStroke", InputBoxFrame)
+                    BoxStroke.Color = Library.CardBorder
+
+                    local TextBox = Instance.new("TextBox")
+                    TextBox.Size = UDim2.new(1, -12, 1, 0)
+                    TextBox.Position = UDim2.new(0, 6, 0, 0)
+                    TextBox.BackgroundTransparency = 1
+                    TextBox.Font = Library.Font
+                    TextBox.Text = ""
+                    TextBox.PlaceholderText = placeholder
+                    TextBox.PlaceholderColor3 = Library.SubTextColor
+                    TextBox.TextColor3 = Library.TextColor
+                    TextBox.TextSize = 11
+                    TextBox.TextXAlignment = Enum.TextXAlignment.Left
+                    TextBox.Parent = InputBoxFrame
+
+                    local InputObj = { Value = "" }
+
+                    TextBox.FocusLost:Connect(function()
+                        InputObj.Value = TextBox.Text
+                        Tween(BoxStroke, 0.15, {Color = Library.CardBorder})
+                        callback(TextBox.Text)
+                    end)
+
+                    TextBox.Focused:Connect(function()
+                        Tween(BoxStroke, 0.15, {Color = Library.Accent})
+                    end)
+
+                    function InputObj:Set(val)
+                        TextBox.Text = val
+                        InputObj.Value = val
+                        callback(val)
+                    end
+
+                    table.insert(SearchRegistry, { Element = InputFrame, Section = SectionCard, Name = name, SectionName = secName })
+                    return InputObj
+                end
+
+                -- BUTTON (КНОПКА)
+                function SecObj:AddButton(btnConfig)
+                    btnConfig = btnConfig or {}
+                    local name = btnConfig.Name or "Button"
+                    local callback = btnConfig.Callback or function() end
+
+                    local BtnFrame = Instance.new("Frame")
+                    BtnFrame.Size = UDim2.new(1, 0, 0, 28)
+                    BtnFrame.BackgroundTransparency = 1
+                    BtnFrame.Parent = Container
+
+                    local Button = Instance.new("TextButton")
+                    Button.Size = UDim2.new(1, 0, 1, 0)
+                    Button.BackgroundColor3 = Color3.fromRGB(16, 21, 28)
+                    Button.Font = Library.Font
+                    Button.Text = name
+                    Button.TextColor3 = Library.TextColor
+                    Button.TextSize = 11
+                    Button.Parent = BtnFrame
+
+                    Instance.new("UICorner", Button).CornerRadius = UDim.new(0, 5)
+                    local BtnStroke = Instance.new("UIStroke", Button)
+                    BtnStroke.Color = Library.CardBorder
+
+                    Button.MouseButton1Click:Connect(function()
+                        Tween(BtnStroke, 0.08, {Color = Library.Accent})
+                        task.wait(0.08)
+                        Tween(BtnStroke, 0.15, {Color = Library.CardBorder})
+                        callback()
+                    end)
+
+                    table.insert(SearchRegistry, { Element = BtnFrame, Section = SectionCard, Name = name, SectionName = secName })
                 end
 
                 return SecObj
@@ -845,4 +1174,5 @@ function Library:CreateWindow(config)
 
     return WindowObj
 end
+
 return Library
